@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.services.cfcfrms_gateway import cfcfrms_router
 
 from app.routers import (
     scam,
@@ -27,6 +28,33 @@ from app.routers import (
     cli_spoof,
     syndicate_triage,
     mule_freeze,
+    regional_threat_mesh,
+    takedown,
+    field_seizure,
+    emergency_killswitch,
+    voice_deepfake,
+    advisory_subscriptions,
+    voice_fingerprint,
+    syndicate_honeypot,
+    sms_header_verifier,
+    extension_guardian,
+    stage_uniform_inspector,
+    evidence_vault,
+    ncrp_drafter,
+    domain_intel,
+    remote_guard,
+    coercion_scorer,
+    telecom_correlator,
+    graph_occ,
+    cfcfrms_outbox,
+    audit_ledger,
+    crdt_sync,
+    auth_security,
+    chunked_evidence,
+    webhook_security,
+    rule_versioning,
+    dpdp_retention,
+    ws_pubsub,
 )
 
 app = FastAPI(
@@ -44,9 +72,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Register National Cyber Crime Reporting Portal (1930) Bi-directional Gateway
+app.include_router(cfcfrms_router)
 
 app.include_router(scam.router)
 app.include_router(currency.router)
@@ -72,7 +104,35 @@ app.include_router(evidence.router)
 app.include_router(evidence_affidavit.router)
 app.include_router(cli_spoof.router)
 app.include_router(syndicate_triage.router)
+app.include_router(syndicate_triage.webhook_router)
 app.include_router(mule_freeze.router)
+app.include_router(regional_threat_mesh.router)
+app.include_router(takedown.router)
+app.include_router(field_seizure.router)
+app.include_router(emergency_killswitch.router)
+app.include_router(voice_deepfake.router)
+app.include_router(advisory_subscriptions.router)
+app.include_router(voice_fingerprint.router)
+app.include_router(syndicate_honeypot.router)
+app.include_router(sms_header_verifier.router)
+app.include_router(extension_guardian.router)
+app.include_router(stage_uniform_inspector.router)
+app.include_router(evidence_vault.router)
+app.include_router(remote_guard.router)
+app.include_router(coercion_scorer.router)
+app.include_router(telecom_correlator.router)
+app.include_router(graph_occ.router)
+app.include_router(cfcfrms_outbox.router)
+app.include_router(audit_ledger.router)
+app.include_router(ncrp_drafter.router)
+app.include_router(crdt_sync.router)
+app.include_router(auth_security.router)
+app.include_router(domain_intel.router)
+app.include_router(chunked_evidence.router)
+app.include_router(webhook_security.router)
+app.include_router(rule_versioning.router)
+app.include_router(dpdp_retention.router)
+app.include_router(ws_pubsub.router)
 
 
 @app.get("/", tags=["Health"])
