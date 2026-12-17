@@ -224,3 +224,49 @@ def test_failover_transitions_are_audited(service):
         ).all()
 
     assert actions == ["initialized", "prepare", "promote", "verify"]
+
+def test_replication_update_rejected_after_promotion(service):
+    initialized(service)
+    service.prepare("partition-1", 1, "operator")
+    service.promote("partition-1", 1, "operator")
+
+    with pytest.raises(ValueError, match="STALE_REPLICATION"):
+        service.update_replication(
+            "partition-1", 2, 100, "checkpoint-new", "operator"
+        )
+
+
+def test_replication_update_rejects_stale_epoch(service):
+    initialized(service)
+
+    with pytest.raises(ValueError, match="STALE_REPLICATION"):
+        service.update_replication(
+            "partition-1", 99, 100, "checkpoint-new", "operator"
+        )
+
+
+def test_operation_rejects_non_dict_payload(service):
+    initialized(service)
+
+    with pytest.raises(ValueError, match="payload"):
+        service.accept_operation(
+            "partition-1", 1, "operation-invalid", ["invalid"]
+        )
+
+
+def test_operation_rejects_whitespace_idempotency_key(service):
+    initialized(service)
+
+    with pytest.raises(ValueError, match="Idempotency"):
+        service.accept_operation(
+            "partition-1", 1, "   ", {"status": "open"}
+        )
+
+@pytest.mark.parametrize("invalid_lag", [-1, 1.5, True])
+def test_replication_rejects_invalid_lag_values(service, invalid_lag):
+    initialized(service)
+
+    with pytest.raises(ValueError, match="Replication lag"):
+        service.update_replication(
+            "partition-1", 1, invalid_lag, "checkpoint-valid", "operator"
+        )

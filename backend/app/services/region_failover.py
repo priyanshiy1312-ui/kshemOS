@@ -233,14 +233,20 @@ class RegionFailoverService:
         return self.status(partition_id)
 
     def update_replication(self, partition_id, expected_epoch, lag_ms, checkpoint, actor):
-        if lag_ms < 0:
+        if not isinstance(lag_ms, int) or isinstance(lag_ms, bool) or lag_ms < 0:
             raise ValueError("Replication lag cannot be negative")
+        if not isinstance(checkpoint, str):
+            raise ValueError("Checkpoint must be a string")
+        if len(checkpoint) > 128:
+            raise ValueError("Checkpoint exceeds maximum length")
+
         with get_session() as session:
             result = session.execute(
                 update(RegionControlRecord)
                 .where(
                     RegionControlRecord.partition_id == partition_id,
                     RegionControlRecord.epoch == expected_epoch,
+                    RegionControlRecord.state == "active",
                 )
                 .values(
                     replication_lag_ms=lag_ms,
@@ -248,42 +254,83 @@ class RegionFailoverService:
                     updated_at=now(),
                 )
             )
+
             if result.rowcount != 1:
                 session.rollback()
-                raise ValueError("Stale epoch or unknown partition")
+                if session.get(RegionControlRecord, partition_id) is None:
+                    raise KeyError("Unknown partition")
+                raise ValueError(
+                    "STALE_REPLICATION: active ownership epoch required"
+                )
+
             self._audit(
-                session, partition_id, "replication_checkpoint",
-                actor, expected_epoch, {"lag_ms": lag_ms, "checkpoint": checkpoint},
+                session,
+                partition_id,
+                "replication_checkpoint",
+                actor,
+                expected_epoch,
+                {"lag_ms": lag_ms, "checkpoint": checkpoint},
             )
             session.commit()
+
         return self.status(partition_id)
 
     def accept_operation(self, partition_id, expected_epoch, operation_id, payload):
-        if not operation_id:
+        if not isinstance(operation_id, str) or not operation_id.strip():
             raise ValueError("Idempotency operation_id is required")
+        if not isinstance(payload, dict):
+            raise ValueError("Operation payload must be an object")
+
         with get_session() as session:
-            row = session.get(RegionControlRecord, partition_id)
-            if not row:
-                raise KeyError("Unknown partition")
-            if row.epoch != expected_epoch or row.state != "active":
-                raise ValueError("STALE_WRITER: active ownership epoch required")
+            # The conditional UPDATE acquires a database write lock on
+            # the ownership row before accepting the operation.
+            result = session.execute(
+                update(RegionControlRecord)
+                .where(
+                    RegionControlRecord.partition_id == partition_id,
+                    RegionControlRecord.epoch == expected_epoch,
+                    RegionControlRecord.state == "active",
+                )
+                .values(updated_at=now())
+            )
+
+            if result.rowcount != 1:
+                session.rollback()
+                if session.get(RegionControlRecord, partition_id) is None:
+                    raise KeyError("Unknown partition")
+                raise ValueError(
+                    "STALE_WRITER: active ownership epoch required"
+                )
 
             existing = session.get(
                 RegionOperationRecord, (partition_id, operation_id)
             )
             if existing:
                 if existing.payload != payload:
-                    raise ValueError("IDEMPOTENCY_CONFLICT: operation ID payload differs")
-                return {"accepted": True, "replayed": True, "epoch": expected_epoch}
+                    raise ValueError(
+                        "IDEMPOTENCY_CONFLICT: operation ID payload differs"
+                    )
+                session.commit()
+                return {
+                    "accepted": True,
+                    "replayed": True,
+                    "epoch": expected_epoch,
+                }
 
-            session.add(RegionOperationRecord(
-                partition_id=partition_id,
-                operation_id=operation_id,
-                payload=payload,
-                created_at=now(),
-            ))
+            session.add(
+                RegionOperationRecord(
+                    partition_id=partition_id,
+                    operation_id=operation_id,
+                    payload=payload,
+                    created_at=now(),
+                )
+            )
             session.commit()
-            return {"accepted": True, "replayed": False, "epoch": expected_epoch}
+            return {
+                "accepted": True,
+                "replayed": False,
+                "epoch": expected_epoch,
+            }
 
     def record_conflict(self, partition_id, conflict_type, details, actor):
         with get_session() as session:
