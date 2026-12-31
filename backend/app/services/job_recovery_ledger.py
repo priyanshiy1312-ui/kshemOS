@@ -142,6 +142,8 @@ def fail_job(job_id, worker_id, fencing_token, error, max_attempts=3):
             or job.status != "running"
             or job.worker_id != worker_id
             or job.fencing_token != fencing_token
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= now
         ):
             return False
 
